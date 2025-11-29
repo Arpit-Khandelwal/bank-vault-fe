@@ -8,7 +8,12 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { GlassCard } from './ui/GlassCard';
 import { NeonButton } from './ui/NeonButton';
 import { ArrowUpRight, ArrowDownLeft, Wallet, RefreshCw, Plus, X, ExternalLink } from 'lucide-react';
-import { WalletMultiButton } from '@solana/wallet-adapter-react-ui';
+import dynamic from 'next/dynamic';
+
+const WalletMultiButton = dynamic(
+    () => import('@solana/wallet-adapter-react-ui').then((mod) => mod.WalletMultiButton),
+    { ssr: false }
+);
 
 // Import IDL (We'll need to define this or import it if available)
 // For now, I'll inline a minimal IDL based on the lib.rs
@@ -173,9 +178,10 @@ export default function BankDashboard()
                     .rpc();
             }
 
+            const action = activeTab === 'deposit' ? 'Deposit' : 'Withdraw';
             addToast({
                 type: 'success',
-                message: 'Transaction Successful!',
+                message: `${action} Successful!`,
                 txSignature: tx
             });
             setAmount("");

@@ -61,7 +61,7 @@ function ToastItem({ toast, onRemove }: { toast: Toast; onRemove: (id: string) =
 {
     useEffect(() =>
     {
-        const duration = toast.duration || 15000; // Default 15s as requested
+        const duration = toast.duration || 10_000; // Default 10s
         const timer = setTimeout(() =>
         {
             onRemove(toast.id);
