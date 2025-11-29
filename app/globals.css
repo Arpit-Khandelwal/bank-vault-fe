@@ -1,26 +1,78 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --background: #13141B;
+  --foreground: #FFFFFF;
+  
+  /* Pro Palette */
+  --pro-bg: #13141B;
+  --pro-surface: #1C212E;
+  --pro-surface-hover: #252B3B;
+  --pro-border: #2A3040;
+  
+  --pro-primary: #C7F284; /* Jupiter Lime */
+  --pro-primary-hover: #B2D976;
+  --pro-secondary: #2A3040;
+  
+  --pro-text-primary: #FFFFFF;
+  --pro-text-secondary: #94A3B8;
+  --pro-text-tertiary: #64748B;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  color: var(--pro-text-primary);
+  background: var(--pro-bg);
+  font-family: var(--font-geist-sans), sans-serif;
+  min-height: 100vh;
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Pro Utilities */
+.pro-card {
+  background: var(--pro-surface);
+  border: 1px solid var(--pro-border);
+  border-radius: 16px;
+  box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.5);
+}
+
+.pro-input {
+  background: #13141B;
+  border: 1px solid var(--pro-border);
+  color: white;
+  transition: all 0.2s ease;
+}
+
+.pro-input:focus {
+  border-color: var(--pro-primary);
+  outline: none;
+}
+
+.animate-spin-slow {
+  animation: spin 3s linear infinite;
+}
+
+@keyframes spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Custom Scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--pro-border);
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--pro-text-tertiary);
 }
