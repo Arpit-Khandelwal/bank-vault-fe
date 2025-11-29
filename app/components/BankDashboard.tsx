@@ -14,6 +14,7 @@ import { WalletMultiButton } from '@solana/wallet-adapter-react-ui';
 // For now, I'll inline a minimal IDL based on the lib.rs
 import { AnchorBank } from '@/app/types/anchor_bank';
 import IDL from "@/app/idl.json";
+import { useToast } from '@/app/context/ToastContext';
 
 const PROGRAM_ID = new PublicKey(IDL.address);
 
@@ -30,8 +31,8 @@ export default function BankDashboard()
     const [loading, setLoading] = useState<boolean>(false);
     const [amount, setAmount] = useState<string>("");
     const [activeTab, setActiveTab] = useState<'deposit' | 'withdraw'>('deposit');
-    const [lastSignature, setLastSignature] = useState<string | null>(null);
-    const [error, setError] = useState<string | null>(null);
+
+    const { addToast } = useToast();
 
     const getExplorerUrl = (path: string, type: 'tx' | 'address') =>
     {
@@ -105,7 +106,7 @@ export default function BankDashboard()
     {
         if (!wallet.publicKey || !anchorWallet) return;
         setLoading(true);
-        setLastSignature(null);
+
         try {
             const program = getProgram();
             if (!program) return;
@@ -121,11 +122,19 @@ export default function BankDashboard()
                 })
                 .rpc();
 
-            setLastSignature(tx);
+            addToast({
+                type: 'success',
+                message: 'Vault created successfully!',
+                txSignature: tx
+            });
             await fetchBankData();
         } catch (error) {
             console.error("Error creating vault:", error);
-            setError("Failed to create vault. Please try again.");
+
+            addToast({
+                type: 'error',
+                message: "Failed to create vault. Please try again."
+            });
         } finally {
             setLoading(false);
         }
@@ -135,7 +144,7 @@ export default function BankDashboard()
     {
         if (!wallet.publicKey || !anchorWallet || !amount) return;
         setLoading(true);
-        setLastSignature(null);
+
         try {
             const program = getProgram();
             if (!program) return;
@@ -164,12 +173,20 @@ export default function BankDashboard()
                     .rpc();
             }
 
-            setLastSignature(tx);
+            addToast({
+                type: 'success',
+                message: 'Transaction Successful!',
+                txSignature: tx
+            });
             setAmount("");
             await fetchBankData();
         } catch (error) {
             console.error("Transaction failed:", error);
-            setError("Transaction failed. Please check your balance and try again.");
+            console.error("Transaction failed:", error);
+            addToast({
+                type: 'error',
+                message: "Transaction failed. Please check your balance and try again."
+            });
         } finally {
             setLoading(false);
         }
@@ -349,69 +366,7 @@ export default function BankDashboard()
                 </GlassCard>
             )}
 
-            {/* Transaction Success Toast */}
-            <AnimatePresence>
-                {lastSignature && (
-                    <motion.div
-                        initial={{ opacity: 0, y: 20, scale: 0.95 }}
-                        animate={{ opacity: 1, y: 0, scale: 1 }}
-                        exit={{ opacity: 0, y: 20, scale: 0.95 }}
-                        className="fixed bottom-4 left-4 right-4 md:left-auto md:bottom-8 md:right-8 z-50"
-                    >
-                        <div className="bg-[#1C212E] border border-[#C7F284]/20 text-white p-4 rounded-xl shadow-2xl flex items-start gap-4 md:min-w-[320px]">
-                            <div className="bg-[#C7F284]/10 p-2 rounded-full text-[#C7F284] mt-0.5">
-                                <RefreshCw size={18} className="animate-spin-slow" />
-                            </div>
-                            <div className="flex-1 space-y-1">
-                                <h4 className="font-bold text-[#C7F284] text-sm">Transaction Successful!</h4>
-                                <a
-                                    href={getExplorerUrl(lastSignature, 'tx')}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="text-xs text-[#94A3B8] hover:text-white flex items-center gap-1 transition-colors group"
-                                >
-                                    View on Helius Explorer
-                                    <ExternalLink size={10} className="opacity-50 group-hover:opacity-100" />
-                                </a>
-                            </div>
-                            <button
-                                onClick={() => setLastSignature(null)}
-                                className="text-[#64748B] hover:text-white transition-colors p-1"
-                            >
-                                <X size={16} />
-                            </button>
-                        </div>
-                    </motion.div>
-                )}
-            </AnimatePresence>
 
-            {/* Error Toast */}
-            <AnimatePresence>
-                {error && (
-                    <motion.div
-                        initial={{ opacity: 0, y: 20, scale: 0.95 }}
-                        animate={{ opacity: 1, y: 0, scale: 1 }}
-                        exit={{ opacity: 0, y: 20, scale: 0.95 }}
-                        className="fixed bottom-4 left-4 right-4 md:left-auto md:bottom-8 md:right-8 z-50"
-                    >
-                        <div className="bg-[#1C212E] border border-red-500/20 text-white p-4 rounded-xl shadow-2xl flex items-start gap-4 md:min-w-[320px]">
-                            <div className="bg-red-500/10 p-2 rounded-full text-red-500 mt-0.5">
-                                <X size={18} />
-                            </div>
-                            <div className="flex-1 space-y-1">
-                                <h4 className="font-bold text-red-500 text-sm">Error</h4>
-                                <p className="text-xs text-[#94A3B8]">{error}</p>
-                            </div>
-                            <button
-                                onClick={() => setError(null)}
-                                className="text-[#64748B] hover:text-white transition-colors p-1"
-                            >
-                                <X size={16} />
-                            </button>
-                        </div>
-                    </motion.div>
-                )}
-            </AnimatePresence>
         </div>
     );
 }
