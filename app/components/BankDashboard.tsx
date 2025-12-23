@@ -29,6 +29,8 @@ export default function BankDashboard()
     const wallet = useWallet();
     const anchorWallet = useAnchorWallet();
 
+    const [lockTime, setLockTime] = useState(10); // Default 10 seconds
+
     const [vaultAddress, setVaultAddress] = useState<PublicKey | null>(null);
     const [vaultBalance, setVaultBalance] = useState<number>(0);
     const [walletBalance, setWalletBalance] = useState<number>(0);
@@ -36,6 +38,8 @@ export default function BankDashboard()
     const [loading, setLoading] = useState<boolean>(false);
     const [amount, setAmount] = useState<string>("");
     const [activeTab, setActiveTab] = useState<'deposit' | 'withdraw'>('deposit');
+
+    const [isCorrupted, setIsCorrupted] = useState<boolean>(false);
 
     const { addToast } = useToast();
 
@@ -80,14 +84,28 @@ export default function BankDashboard()
                 // @ts-ignore
                 await program.account.piggyBank.fetch(pda);
                 setIsAccountCreated(true);
+                setIsCorrupted(false);
 
                 // Get Vault Balance
                 const vBalance = await connection.getBalance(pda);
                 setVaultBalance(vBalance / LAMPORTS_PER_SOL);
-            } catch (e) {
-                console.log("Vault not created yet");
+            } catch (e: any) {
+                console.log("Vault fetch error:", e);
+                // Check for deserialization error (3003)
+                if (e.toString().includes("3003") || e.toString().includes("AccountDidNotDeserialize")) {
+                    setIsCorrupted(true);
+                    // We still want to see the balance of the corrupted account if possible, 
+                    // but usually we can just get it from lamports
+                    try {
+                        const info = await connection.getAccountInfo(pda);
+                        if (info) {
+                            setVaultBalance(info.lamports / LAMPORTS_PER_SOL);
+                        }
+                    } catch (err) { console.log("Could not fetch balance of corrupted account"); }
+                } else {
+                    console.log("Vault not created yet");
+                }
                 setIsAccountCreated(false);
-                setVaultBalance(0);
             }
         } catch (error) {
             console.error("Error fetching data:", error);
@@ -100,12 +118,54 @@ export default function BankDashboard()
     {
         if (wallet.connected) {
             fetchBankData();
+            setIsCorrupted(false);
         } else {
             setVaultBalance(0);
             setWalletBalance(0);
             setIsAccountCreated(false);
         }
     }, [wallet.connected, wallet.publicKey]);
+
+    const handleReset = async () =>
+    {
+        if (!wallet.publicKey || !anchorWallet) return;
+        setLoading(true);
+
+        try {
+            const program = getProgram();
+            if (!program) return;
+
+            const pda = getBankPda(wallet.publicKey);
+
+            // @ts-ignore - 'reset' might not be in the older types if not fully regenerated/picked up yet
+            const tx = await program.methods
+                .reset()
+                .accounts({
+                    piggyBank: pda,
+                    signer: wallet.publicKey,
+                    systemProgram: SystemProgram.programId,
+                } as any)
+                .rpc();
+
+            addToast({
+                type: 'success',
+                message: 'Account reset successfully! Funds recovered.',
+                txSignature: tx
+            });
+
+            // After reset, the account is closed, so we are ready to create a new one
+            setIsCorrupted(false);
+            await fetchBankData();
+        } catch (error) {
+            console.error("Error resetting vault:", error);
+            addToast({
+                type: 'error',
+                message: "Failed to reset vault."
+            });
+        } finally {
+            setLoading(false);
+        }
+    };
 
     const handleCreate = async () =>
     {
@@ -124,7 +184,7 @@ export default function BankDashboard()
                     piggyBank: pda,
                     signer: wallet.publicKey,
                     systemProgram: SystemProgram.programId,
-                })
+                } as any)
                 .rpc();
 
             addToast({
@@ -165,7 +225,7 @@ export default function BankDashboard()
                         piggyBank: pda,
                         signer: wallet.publicKey,
                         systemProgram: SystemProgram.programId,
-                    })
+                    } as any)
                     .rpc();
             } else {
                 tx = await program.methods
@@ -174,7 +234,7 @@ export default function BankDashboard()
                         piggyBank: pda,
                         signer: wallet.publicKey,
                         systemProgram: SystemProgram.programId,
-                    })
+                    } as any)
                     .rpc();
             }
 
@@ -238,7 +298,29 @@ export default function BankDashboard()
         <div className="max-w-md mx-auto w-full">
             {/* Header Removed - Managed Globally */}
 
-            {!isAccountCreated ? (
+            {isCorrupted ? (
+                <GlassCard className="text-center py-16 px-8 space-y-8 border-[#EF4444]/30 shadow-2xl relative overflow-hidden">
+                    {/* Background decoration */}
+                    <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-transparent via-[#EF4444] to-transparent opacity-50" />
+
+                    <div className="w-24 h-24 mx-auto bg-[#13141B] rounded-full flex items-center justify-center border border-[#EF4444]/30 shadow-inner">
+                        <div className="w-16 h-16 bg-[#EF4444]/10 rounded-full flex items-center justify-center">
+                            <RefreshCw size={32} className="text-[#EF4444]" />
+                        </div>
+                    </div>
+
+                    <div className="space-y-3">
+                        <h3 className="text-2xl font-bold text-white">Account Error</h3>
+                        <p className="text-[#94A3B8] text-sm max-w-xs mx-auto leading-relaxed">
+                            Your account data is incompatible or corrupted. You need to reset the account to recover your funds (<strong>{vaultBalance.toFixed(4)} SOL</strong>) and start fresh.
+                        </p>
+                    </div>
+
+                    <NeonButton onClick={handleReset} isLoading={loading} className="w-full py-4 text-base font-bold tracking-wider !bg-[#EF4444] hover:!bg-[#DC2626] !text-white !shadow-[#EF4444]/30">
+                        Reset & Recover Funds
+                    </NeonButton>
+                </GlassCard>
+            ) : !isAccountCreated ? (
                 <GlassCard className="text-center py-16 px-8 space-y-8 border-[#2A3040] shadow-2xl relative overflow-hidden">
                     {/* Background decoration */}
                     <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-transparent via-[#C7F284] to-transparent opacity-50" />
@@ -256,6 +338,14 @@ export default function BankDashboard()
                         </p>
                     </div>
 
+                    <input
+                        type="number"
+                        value={lockTime}
+                        onChange={(e) => setLockTime(Number(e.target.value))}
+                        placeholder="Lock Duration (seconds)"
+                        // Hide this input visually if not used or keep it
+                        className="hidden" // Hiding for now to clean up UI as strictly per request
+                    />
                     <NeonButton onClick={handleCreate} isLoading={loading} className="w-full py-4 text-base font-bold tracking-wider">
                         Create Vault Account
                     </NeonButton>
