@@ -2,12 +2,11 @@
 
 import { useEffect, useState } from 'react';
 import { useConnection, useWallet, useAnchorWallet } from '@solana/wallet-adapter-react';
-import { Program, AnchorProvider, web3, BN, Idl } from '@coral-xyz/anchor';
+import { Program, AnchorProvider, BN } from '@coral-xyz/anchor';
 import { PublicKey, SystemProgram, LAMPORTS_PER_SOL } from '@solana/web3.js';
-import { motion, AnimatePresence } from 'framer-motion';
 import { GlassCard } from './ui/GlassCard';
 import { NeonButton } from './ui/NeonButton';
-import { ArrowUpRight, ArrowDownLeft, Wallet, RefreshCw, Plus, X, ExternalLink } from 'lucide-react';
+import { Wallet, RefreshCw, Plus, AlertTriangle } from 'lucide-react';
 import dynamic from 'next/dynamic';
 
 const WalletMultiButton = dynamic(
@@ -40,6 +39,7 @@ export default function BankDashboard()
     const [activeTab, setActiveTab] = useState<'deposit' | 'withdraw'>('deposit');
 
     const [isCorrupted, setIsCorrupted] = useState<boolean>(false);
+    const [showWarning, setShowWarning] = useState<boolean>(false);
 
     const { addToast } = useToast();
 
@@ -53,6 +53,10 @@ export default function BankDashboard()
         if (!anchorWallet) return null;
         const provider = new AnchorProvider(connection, anchorWallet, { preflightCommitment: 'processed' });
         return new Program<AnchorBank>(IDL as unknown as AnchorBank, provider);
+    };
+
+    const formatBalance = (balance: number) => {
+        return (Math.floor(balance * 10000) / 10000).toFixed(4);
     };
 
     const getBankPda = (publicKey: PublicKey) =>
@@ -81,7 +85,6 @@ export default function BankDashboard()
 
             // Check if account exists by trying to fetch it
             try {
-                // @ts-ignore
                 await program.account.piggyBank.fetch(pda);
                 setIsAccountCreated(true);
                 setIsCorrupted(false);
@@ -89,10 +92,11 @@ export default function BankDashboard()
                 // Get Vault Balance
                 const vBalance = await connection.getBalance(pda);
                 setVaultBalance(vBalance / LAMPORTS_PER_SOL);
-            } catch (e: any) {
+            } catch (e: unknown) {
                 console.log("Vault fetch error:", e);
                 // Check for deserialization error (3003)
-                if (e.toString().includes("3003") || e.toString().includes("AccountDidNotDeserialize")) {
+                const errorString = String(e);
+                if (errorString.includes("3003") || errorString.includes("AccountDidNotDeserialize")) {
                     setIsCorrupted(true);
                     // We still want to see the balance of the corrupted account if possible, 
                     // but usually we can just get it from lamports
@@ -101,7 +105,7 @@ export default function BankDashboard()
                         if (info) {
                             setVaultBalance(info.lamports / LAMPORTS_PER_SOL);
                         }
-                    } catch (err) { console.log("Could not fetch balance of corrupted account"); }
+                    } catch (err) { console.log("Could not fetch balance of corrupted account", err); }
                 } else {
                     console.log("Vault not created yet");
                 }
@@ -124,7 +128,7 @@ export default function BankDashboard()
             setWalletBalance(0);
             setIsAccountCreated(false);
         }
-    }, [wallet.connected, wallet.publicKey]);
+    }, [wallet.connected, wallet.publicKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const handleReset = async () =>
     {
@@ -137,14 +141,9 @@ export default function BankDashboard()
 
             const pda = getBankPda(wallet.publicKey);
 
-            // @ts-ignore - 'reset' might not be in the older types if not fully regenerated/picked up yet
             const tx = await program.methods
                 .reset()
-                .accounts({
-                    piggyBank: pda,
-                    signer: wallet.publicKey,
-                    systemProgram: SystemProgram.programId,
-                } as any)
+                .accounts({})
                 .rpc();
 
             addToast({
@@ -180,11 +179,7 @@ export default function BankDashboard()
 
             const tx = await program.methods
                 .create()
-                .accounts({
-                    piggyBank: pda,
-                    signer: wallet.publicKey,
-                    systemProgram: SystemProgram.programId,
-                } as any)
+                .accounts({})
                 .rpc();
 
             addToast({
@@ -205,7 +200,7 @@ export default function BankDashboard()
         }
     };
 
-    const handleTransaction = async () =>
+    const executeTransaction = async () =>
     {
         if (!wallet.publicKey || !anchorWallet || !amount) return;
         setLoading(true);
@@ -214,27 +209,18 @@ export default function BankDashboard()
             const program = getProgram();
             if (!program) return;
 
-            const pda = getBankPda(wallet.publicKey);
             const lamports = new BN(parseFloat(amount) * LAMPORTS_PER_SOL);
 
             let tx;
             if (activeTab === 'deposit') {
                 tx = await program.methods
                     .deposit(lamports)
-                    .accounts({
-                        piggyBank: pda,
-                        signer: wallet.publicKey,
-                        systemProgram: SystemProgram.programId,
-                    } as any)
+                    .accounts({})
                     .rpc();
             } else {
                 tx = await program.methods
                     .withdraw(lamports)
-                    .accounts({
-                        piggyBank: pda,
-                        signer: wallet.publicKey,
-                        systemProgram: SystemProgram.programId,
-                    } as any)
+                    .accounts({})
                     .rpc();
             }
 
@@ -245,9 +231,9 @@ export default function BankDashboard()
                 txSignature: tx
             });
             setAmount("");
+            setShowWarning(false);
             await fetchBankData();
         } catch (error) {
-            console.error("Transaction failed:", error);
             console.error("Transaction failed:", error);
             addToast({
                 type: 'error',
@@ -256,6 +242,21 @@ export default function BankDashboard()
         } finally {
             setLoading(false);
         }
+    };
+
+    const handleTransaction = async () =>
+    {
+        if (!wallet.publicKey || !anchorWallet || !amount) return;
+        
+        if (activeTab === 'withdraw') {
+             const val = parseFloat(amount);
+             const rentBuffer = 0.002; // ~0.00118 SOL rent + safety margin
+             if (val >= vaultBalance - rentBuffer) { 
+                 setShowWarning(true);
+                 return;
+             }
+        }
+        await executeTransaction();
     };
 
     const handlePercentage = (pct: number) =>
@@ -267,7 +268,7 @@ export default function BankDashboard()
             balance = Math.max(0, balance - 0.005);
         }
 
-        const val = (balance * pct).toFixed(4);
+        const val = formatBalance(balance * pct);
         setAmount(val);
     };
 
@@ -312,7 +313,7 @@ export default function BankDashboard()
                     <div className="space-y-3">
                         <h3 className="text-2xl font-bold text-white">Account Error</h3>
                         <p className="text-[#94A3B8] text-sm max-w-xs mx-auto leading-relaxed">
-                            Your account data is incompatible or corrupted. You need to reset the account to recover your funds (<strong>{vaultBalance.toFixed(4)} SOL</strong>) and start fresh.
+                            Your account data is incompatible or corrupted. You need to reset the account to recover your funds (<strong>{formatBalance(vaultBalance)} SOL</strong>) and start fresh.
                         </p>
                     </div>
 
@@ -382,7 +383,7 @@ export default function BankDashboard()
                                 <span>Amount</span>
                                 <span>
                                     Available: <span className="text-[#C7F284] font-mono ml-1">
-                                        {activeTab === 'deposit' ? walletBalance.toFixed(4) : vaultBalance.toFixed(4)} SOL
+                                        {activeTab === 'deposit' ? formatBalance(walletBalance) : formatBalance(vaultBalance)} SOL
                                     </span>
                                 </span>
                             </div>
@@ -433,7 +434,7 @@ export default function BankDashboard()
                         <div className="flex justify-between items-center text-sm">
                             <span className="text-[#64748B]">Wallet Balance</span>
                             <div className="flex items-center gap-2">
-                                <span className="text-white font-mono">{walletBalance.toFixed(4)} SOL</span>
+                                <span className="text-white font-mono">{formatBalance(walletBalance)} SOL</span>
                                 <a
                                     href={getExplorerUrl(wallet.publicKey?.toString() || '', 'address')}
                                     target="_blank"
@@ -447,7 +448,7 @@ export default function BankDashboard()
                         <div className="flex justify-between items-center text-sm">
                             <span className="text-[#64748B]">Vault Balance</span>
                             <div className="flex items-center gap-2">
-                                <span className="text-white font-mono">{vaultBalance.toFixed(4)} SOL</span>
+                                <span className="text-white font-mono">{formatBalance(vaultBalance)} SOL</span>
                                 <a
                                     href={getExplorerUrl(wallet.publicKey ? getBankPda(wallet.publicKey).toString() : '', 'address')}
                                     target="_blank"
@@ -463,6 +464,39 @@ export default function BankDashboard()
             )}
 
 
+            {showWarning && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+                    <GlassCard className="max-w-sm w-full space-y-6 border-[#F59E0B] shadow-2xl relative overflow-hidden p-6 animate-in fade-in zoom-in duration-200">
+                        <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-transparent via-[#F59E0B] to-transparent opacity-50" />
+                        
+                        <div className="w-16 h-16 mx-auto bg-[#F59E0B]/10 rounded-full flex items-center justify-center border border-[#F59E0B]/30">
+                            <AlertTriangle size={32} className="text-[#F59E0B]" />
+                        </div>
+
+                        <div className="text-center space-y-2">
+                            <h3 className="text-xl font-bold text-white">Closing Vault?</h3>
+                            <p className="text-[#94A3B8] text-sm leading-relaxed">
+                                You are withdrawing your full balance. This will <strong className="text-[#F59E0B]">close your vault account</strong>. You will need to initialize a new one to deposit again.
+                            </p>
+                        </div>
+
+                        <div className="flex gap-3 pt-2">
+                            <button 
+                                onClick={() => setShowWarning(false)}
+                                className="flex-1 py-3 rounded-xl font-bold text-white bg-[#2A3040] hover:bg-[#353C4F] transition-colors"
+                            >
+                                Cancel
+                            </button>
+                            <button 
+                                onClick={executeTransaction}
+                                className="flex-1 py-3 rounded-xl font-bold text-black bg-[#F59E0B] hover:bg-[#D97706] transition-colors shadow-lg shadow-[#F59E0B]/20"
+                            >
+                                Withdraw All
+                            </button>
+                        </div>
+                    </GlassCard>
+                </div>
+            )}
         </div>
     );
 }
